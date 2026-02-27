@@ -33,9 +33,9 @@ services:
     environment:
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
-      - POSTGRES_DB=hirex_db
-      - POSTGRES_USER=hirex_appuser
-      - POSTGRES_PASSWORD=qwe123123
+      - POSTGRES_DB=myapp_db
+      - POSTGRES_USER=myapp_user
+      - POSTGRES_PASSWORD=localdev123
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - postgres_data_backups:/backups
@@ -81,8 +81,6 @@ services:
     ports:
       - "${FLOWER_PORT:-5555}:5555"
     command: /start-flower
-    environment:
-      - CELERY_BROKER_URL=redis://redis:6379/0
 
   node:
     build:
@@ -99,8 +97,8 @@ services:
       context: .
       dockerfile: ./docker/pgadmin/Dockerfile
     environment:
-      - PGADMIN_DEFAULT_EMAIL=pg@admin.com
-      - PGADMIN_DEFAULT_PASSWORD=1234
+      - PGADMIN_DEFAULT_EMAIL=admin@localhost.dev
+      - PGADMIN_DEFAULT_PASSWORD=localdev123
     ports:
       - "${PGADMIN_PORT:-80}:80"
     depends_on:
@@ -108,18 +106,18 @@ services:
     volumes:
       - pgadmin_data:/var/lib/pgadmin
 
-  mock_assessment_service:
+  mock_service_a:
     build:
       context: ./docker/mock_service/
       dockerfile: ./Dockerfile
     ports:
-      - "${MOCK_ASSESSMENT_PORT:-8001}:8000"
+      - "${MOCK_SERVICE_A_PORT:-8001}:8000"
     command: /app/start
 
-  mock_video_interview_service:
+  mock_service_b:
     build:
       context: ./docker/mock_service/
       dockerfile: ./Dockerfile
     ports:
-      - "${MOCK_VIDEO_PORT:-8002}:8000"
+      - "${MOCK_SERVICE_B_PORT:-8002}:8000"
     command: /app/start

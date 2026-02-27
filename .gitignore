@@ -1,0 +1,8 @@
+# Environment files (contain worktree-specific ports and secrets)
+.env
+
+# Claude Code local settings
+.claude/
+
+# OS files
+.DS_Store

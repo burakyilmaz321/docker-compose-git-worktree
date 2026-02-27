@@ -9,7 +9,7 @@ set -euo pipefail
 # ─────────────────────────────────────────────────
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_NAME="hirex"
+PROJECT_NAME="myapp"
 
 # Port range for worktree allocation (10000–60000)
 PORT_RANGE_START=10000
@@ -27,9 +27,15 @@ PORT_VARS=(
     FLOWER_PORT
     NODE_PORT
     PGADMIN_PORT
-    MOCK_ASSESSMENT_PORT
-    MOCK_VIDEO_PORT
+    MOCK_SERVICE_A_PORT
+    MOCK_SERVICE_B_PORT
 )
+
+# Validate config consistency
+if [[ "${#PORT_VARS[@]}" -ne "$PORTS_PER_WORKTREE" ]]; then
+    echo "Error: PORTS_PER_WORKTREE (${PORTS_PER_WORKTREE}) != PORT_VARS count (${#PORT_VARS[@]}). Update both."
+    exit 1
+fi
 
 # ─── Helpers ──────────────────────────────────
 
@@ -99,10 +105,10 @@ COMPOSE_PROJECT_NAME=${PROJECT_NAME}_${branch_slug}
 
 EOF
 
-    # Copy non-port, non-project lines from .env.example if it exists
+    # Copy non-port, non-project lines from .env.example (preserving comments)
     if [[ -f "${SCRIPT_DIR}/.env.example" ]]; then
-        grep -v -E '^(COMPOSE_PROJECT_NAME|DJANGO_PORT|MAILPIT_SMTP_PORT|MAILPIT_UI_PORT|REDISINSIGHT_PORT|FLOWER_PORT|NODE_PORT|PGADMIN_PORT|MOCK_ASSESSMENT_PORT|MOCK_VIDEO_PORT|#|$)' \
-            "${SCRIPT_DIR}/.env.example" >> "$env_file" 2>/dev/null || true
+        grep -v -E '^(COMPOSE_PROJECT_NAME|DJANGO_PORT|MAILPIT_SMTP_PORT|MAILPIT_UI_PORT|REDISINSIGHT_PORT|FLOWER_PORT|NODE_PORT|PGADMIN_PORT|MOCK_SERVICE_A_PORT|MOCK_SERVICE_B_PORT)=' \
+            "${SCRIPT_DIR}/.env.example" | grep -v -E '^# (Docker Compose project name|Host ports)' >> "$env_file" 2>/dev/null || true
         echo "" >> "$env_file"
     fi
 
@@ -169,59 +175,59 @@ cmd_list() {
     echo "Active worktrees:"
     echo "═══════════════════════════════════════════════════"
 
-    # Show main worktree
     local main_dir
     main_dir=$(git worktree list --porcelain | head -1 | sed 's/worktree //')
-    local main_branch
-    main_branch=$(git worktree list --porcelain | grep '^branch' | head -1 | sed 's|branch refs/heads/||')
 
-    echo ""
-    echo "  [main] ${main_branch}"
-    echo "  Dir: ${main_dir}"
-    echo "  Ports: default (from docker-compose.yml defaults)"
+    local is_first=true
+    local wt_dir=""
+    local wt_branch=""
 
-    # Check if containers are running
-    if command -v docker &>/dev/null; then
-        local project_name="${PROJECT_NAME}"
-        local running
-        running=$(docker compose -f "${main_dir}/docker-compose.yml" ps --format '{{.State}}' 2>/dev/null | grep -c "running" || true)
-        if [[ "$running" -gt 0 ]]; then
-            echo "  Status: ${running} containers running"
-        else
-            echo "  Status: stopped"
-        fi
-    fi
-
-    # Show other worktrees
-    git worktree list --porcelain | while IFS= read -r line; do
+    # Parse porcelain output: each worktree block is separated by blank lines
+    while IFS= read -r line || [[ -n "$wt_dir" ]]; do
         if [[ "$line" == worktree\ * ]]; then
-            local wt_dir="${line#worktree }"
-            # Skip the main worktree
-            [[ "$wt_dir" == "$main_dir" ]] && continue
+            wt_dir="${line#worktree }"
+            wt_branch=""
         elif [[ "$line" == "branch "* ]]; then
-            local wt_branch="${line#branch refs/heads/}"
-            local wt_dir_check
-            wt_dir_check=$(get_worktree_dir "$wt_branch")
-
-            echo ""
-            echo "  [worktree] ${wt_branch}"
-            echo "  Dir: ${wt_dir_check}"
-            print_ports "$wt_branch"
-
-            # Check running containers
-            if command -v docker &>/dev/null && [[ -f "${wt_dir_check}/docker-compose.yml" ]]; then
-                local wt_slug
-                wt_slug=$(slugify "$wt_branch")
-                local wt_running
-                wt_running=$(docker compose --project-name "${PROJECT_NAME}_${wt_slug}" ps --format '{{.State}}' 2>/dev/null | grep -c "running" || true)
-                if [[ "$wt_running" -gt 0 ]]; then
-                    echo "  Status: ${wt_running} containers running"
+            wt_branch="${line#branch refs/heads/}"
+        elif [[ -z "$line" || -z "${line+x}" ]]; then
+            # End of a block — print this worktree
+            if [[ -n "$wt_dir" && -n "$wt_branch" ]]; then
+                if [[ "$wt_dir" == "$main_dir" ]]; then
+                    echo ""
+                    echo "  [main] ${wt_branch}"
+                    echo "  Dir: ${main_dir}"
+                    echo "  Ports: default (from docker-compose.yml defaults)"
+                    if command -v docker &>/dev/null && [[ -f "${main_dir}/docker-compose.yml" ]]; then
+                        local running
+                        running=$(docker compose -f "${main_dir}/docker-compose.yml" ps --format '{{.State}}' 2>/dev/null | grep -c "running" || true)
+                        if [[ "$running" -gt 0 ]]; then
+                            echo "  Status: ${running} containers running"
+                        else
+                            echo "  Status: stopped"
+                        fi
+                    fi
                 else
-                    echo "  Status: stopped"
+                    echo ""
+                    echo "  [worktree] ${wt_branch}"
+                    echo "  Dir: ${wt_dir}"
+                    print_ports "$wt_branch"
+                    if command -v docker &>/dev/null && [[ -f "${wt_dir}/docker-compose.yml" ]]; then
+                        local wt_slug
+                        wt_slug=$(slugify "$wt_branch")
+                        local wt_running
+                        wt_running=$(docker compose --project-name "${PROJECT_NAME}_${wt_slug}" ps --format '{{.State}}' 2>/dev/null | grep -c "running" || true)
+                        if [[ "$wt_running" -gt 0 ]]; then
+                            echo "  Status: ${wt_running} containers running"
+                        else
+                            echo "  Status: stopped"
+                        fi
+                    fi
                 fi
             fi
+            wt_dir=""
+            wt_branch=""
         fi
-    done
+    done < <(git worktree list --porcelain; echo "")
 
     echo ""
     echo "═══════════════════════════════════════════════════"
